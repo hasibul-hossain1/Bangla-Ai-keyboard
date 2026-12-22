@@ -1,14 +1,19 @@
 """Claude layer tests against a fake HTTP transport: no network, no API key, no cost."""
 
 import json
+import queue
 import threading
 import time
 import unittest
 
 try:
+    from gi.repository import GLib
+except ImportError:  # Windows: results come back through a queue instead (see make_suggester)
+    GLib = None
+
+try:
     import anthropic
     import httpx2
-    from gi.repository import GLib
 
     from bangla_ai import claude
     from bangla_ai.config import DEFAULTS
@@ -16,6 +21,31 @@ except ImportError as e:  # anthropic is only in the app's venv
     SKIP_REASON = f"needs the app's dependencies: {e}"
 else:
     SKIP_REASON = None
+
+
+def make_suggester(config):
+    """A Suggester whose results are delivered by run_main_loop()."""
+    if GLib:
+        return claude.Suggester(config)
+
+    class QueuedSuggester(claude.Suggester):
+        delivered = queue.SimpleQueue()
+
+        def _call_back(self, callback, result):
+            self.delivered.put(lambda: callback(result))
+
+    return QueuedSuggester(config)
+
+
+def run_main_loop(suggester, done, seconds=5):
+    """Deliver results until done() is true (or the time is up)."""
+    deadline = time.monotonic() + seconds
+    while not done() and time.monotonic() < deadline:
+        if GLib:
+            GLib.MainContext.default().iteration(False)
+        elif not suggester.delivered.empty():
+            suggester.delivered.get()()
+        time.sleep(0.01)
 
 
 def _message(payload, stop_reason="end_turn"):
@@ -42,7 +72,7 @@ class SuggesterFetchTest(unittest.TestCase):
             return handler(request)
 
         config = dict(DEFAULTS, **overrides)
-        suggester = claude.Suggester(config)
+        suggester = make_suggester(config)
         suggester._client = anthropic.Anthropic(
             api_key="test-key",
             max_retries=0,
@@ -113,28 +143,19 @@ class SuggesterFetchTest(unittest.TestCase):
     def test_request_calls_back_on_main_loop_and_caches(self):
         s = self.make(lambda r: httpx2.Response(200, json=_message({"words": ["আমি"], "completion": ""})))
         results = []
-        context = GLib.MainContext.default()
-        for _ in range(2):
+        for expected in (1, 2):
             self.assertTrue(s.request("", "ami", results.append))
-            deadline = time.monotonic() + 5
-            count = len(results)
-            while len(results) == count and time.monotonic() < deadline:
-                context.iteration(False)
-                time.sleep(0.01)
+            self.assertLess(len(results), expected)  # never called back from inside request()
+            run_main_loop(s, lambda: len(results) == expected)
         self.assertEqual([r.words for r in results], [["আমি"], ["আমি"]])
         self.assertEqual(len(self.requests), 1)  # the second answer came from the cache
 
     def test_cache_ignores_older_context(self):
         s = self.make(lambda r: httpx2.Response(200, json=_message({"words": ["যাবো"], "completion": ""})))
         results = []
-        context = GLib.MainContext.default()
-        for before in ("আজ সকালে আমি বাড়ি ", "কাল সকালে আমি বাড়ি "):
+        for expected, before in enumerate(("আজ সকালে আমি বাড়ি ", "কাল সকালে আমি বাড়ি "), 1):
             s.request(before, "jabo", results.append)
-            deadline = time.monotonic() + 5
-            count = len(results)
-            while len(results) == count and time.monotonic() < deadline:
-                context.iteration(False)
-                time.sleep(0.01)
+            run_main_loop(s, lambda: len(results) == expected)
         self.assertEqual(len(results), 2)
         self.assertEqual(len(self.requests), 1)  # same last words -> answered from the cache
 
@@ -153,13 +174,8 @@ class SuggesterFetchTest(unittest.TestCase):
         s.request("", "ab", lambda r: results.append(("ab", r)))  # waits ...
         s.request("", "abc", lambda r: results.append(("abc", r)))  # ... and is replaced by this
         release.set()
-        context = GLib.MainContext.default()
-        deadline = time.monotonic() + 5
-        while len(results) < 2 and time.monotonic() < deadline:
-            context.iteration(False)
-            time.sleep(0.01)
-        time.sleep(0.1)
-        context.iteration(False)
+        run_main_loop(s, lambda: len(results) == 2)
+        run_main_loop(s, lambda: len(results) > 2, seconds=0.2)  # nothing more may come
         self.assertEqual([name for name, _ in results], ["a", "abc"])
         sent = [json.loads(json.loads(r.content)["messages"][0]["content"])["current_input"] for r in self.requests]
         self.assertEqual(sent, ["a", "abc"])

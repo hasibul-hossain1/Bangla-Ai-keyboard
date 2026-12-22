@@ -40,7 +40,8 @@ class UserDictTest(unittest.TestCase):
         d = UserDict(self.path)
         d.learn("ami", "আমি")
         d.save()
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        if os.name == "posix":  # Windows keeps no such mode bits; the user's folder is private
+            self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
         self.assertEqual(UserDict(self.path).exact("ami"), ["আমি"])
 
     def test_malformed_file_is_ignored(self):

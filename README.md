@@ -1,7 +1,9 @@
 # Bangla AI IME
 
-Ubuntu (IBus) er jonno Bangla input method. Banglish e type korben, Bangla pabe. Shathe Claude
-context bujhe smart suggestion dibe, code editor er IntelliSense/Copilot er moto.
+Ubuntu (IBus) ar Windows er jonno Bangla input method. Banglish e type korben, Bangla pabe. Shathe
+Claude context bujhe smart suggestion dibe, code editor er IntelliSense/Copilot er moto.
+
+**Windows e:** [Windows](#windows) ongsho dekhun. Niche "IBus" ar "GNOME" er kotha gulo Ubuntu er jonno.
 
 ## Kivabe kaj kore
 
@@ -56,6 +58,45 @@ gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('ibus', 
 
 Install charai shudhu phonetic rule dekhte: `python3 -m bangla_ai --show ami bhalo korbo`
 
+## Windows
+
+Windows 10/11 er jonno ekta tray app, jekono app e type korar jonno. Edge ar VS Code e test kora.
+Python 3.11 ba notun lagbe.
+
+```powershell
+git clone https://github.com/hasibul-hossain1/Bangla-Ai-keyboard.git
+cd Bangla-Ai-keyboard
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-windows.txt
+.venv\Scripts\python -m bangla_ai --set-key   # Anthropic API key (Windows Credential Manager e save hoy)
+```
+
+Tarpor `run_windows.pyw` e double-click korun. Ghorir pashe "অ" icon ashbe (na dekhle `^` e chapun).
+
+- **On/off:** `Ctrl+Alt+B`, ba icon e click. On thakle icon nil, off thakle dhushor. App chalu hole off thake.
+- Banglish letter gulo popup e joma hoy, word bachle tobei app e Bangla bose. Key gulo nicher table er moto.
+  Popup e mouse diye click koreo word bacha jay.
+- **✦** mane Claude er word. Type thamle nije thekei ashe. Popup er shesh line e porer kotha, `Tab` e bose.
+- Shesh word er por Space na diyei Enter ba Send chapte paren, word ta age bose.
+- Icon er menu: Claude suggestion ar porer kotha on/off, API key set ba mucha, settings, Windows er sathe chalu.
+
+Python chara chalanor `.exe` banate (`dist\BanglaAI\BanglaAI.exe`, puro folder ta lagbe):
+
+```powershell
+.venv\Scripts\python -m pip install pyinstaller
+.venv\Scripts\python tools\build_windows_exe.py
+```
+
+Windows e ja mathay rakhben:
+
+- **Password:** password field dhora porle app ta key gulo chhuye dekhe na, Claude eo kichu jay na. Kintu kichu
+  app janay na je oita password field. Tai password lekhar age Bangla off kora bhalo.
+- **Avro** ba onno Bangla keyboard cholle seta English mode e rakhun, noile duita ek sathe gondogol korbe.
+- Start menu ar Windows Search e lekha English ei thake, karon Windows okhane popup dekhate dey na.
+- Admin hishebe chola app e (jemon admin PowerShell) Windows eta kaj korte dey na.
+- Suggestion popup e ashe, app er lekhar bhetore gray hoye na.
+- Keyboard hook byabohar kore bole kichu antivirus sondeho korte pare.
+
 ## Key gulo
 
 | Key | Kaj |
@@ -82,6 +123,8 @@ Install charai shudhu phonetic rule dekhte: `python3 -m bangla_ai --show ami bha
 ## Settings
 
 `~/.config/bangla-ai-ime/config.json` (prothom run e toiri hoy). Bodlanor por `ibus restart`.
+Windows e `%APPDATA%\bangla-ai-ime\config.json` (icon er menu theke khola jay), bodlanor por app ta bondho kore
+abar chalu korun.
 
 | Key | Default | Mane |
 |---|---|---|
@@ -98,6 +141,7 @@ Install charai shudhu phonetic rule dekhte: `python3 -m bangla_ai --show ami bha
 | `request_timeout_seconds` | `8.0` | Claude request timeout |
 | `bangla_digits` | `false` | 0-9 → ০-৯ |
 | `dari_for_period` | `true` | `.` → `।` |
+| `toggle_hotkey` | `ctrl+alt+b` | Shudhu Windows: Bangla on/off er key. Jemon `ctrl+shift+space`, `f8` |
 
 Purono install e `config.json` e ager model (`claude-opus-5-5`) save kora thakte pare. Haiku chaile
 oikhane `"model": "claude-haiku-5-5"` kore `ibus restart` din.
@@ -114,10 +158,15 @@ refusal fallback (`fallbacks: "default"`) on thake.
   jay. `context_from_app` on thakle eta app er lekha theke ashe, tai age likha ba paste kora lekha o
   jete pare, apni ekhon type na korleo (jemon click er por line er sheshe). Na chaile config e
   `"context_from_app": false` kore `ibus restart`.
-- Password/PIN field e engine puro bondho thake, kichui pathay na.
+- Password/PIN field e engine puro bondho thake, kichui pathay na. (Windows e eta tokhoni hoy, jokhon app ta janay
+  je field ta password er. [Windows](#windows) ongsho dekhun.)
 - Top bar er keyboard menu theke "Claude suggestion" off korle shudhu local layer chole.
 - API key GNOME Keyring e thake. Keyring na pele `~/.config/bangla-ai-ime/api_key` (chmod 600).
-- Log e typed text ba key kokhono lekha hoy na: `~/.cache/bangla-ai-ime/engine.log`.
+  Windows e Credential Manager e.
+- Windows e shudhu je box e type korchen tar lekha theke context neya hoy. Je lekha bodlano jay na, jemon web page
+  ba onno karo message, seta pora hoy na.
+- Log e typed text ba key kokhono lekha hoy na: `~/.cache/bangla-ai-ime/engine.log`, Windows e
+  `%LOCALAPPDATA%\bangla-ai-ime\engine.log`.
 
 ## Shimabaddhota
 
@@ -133,6 +182,16 @@ refusal fallback (`fallbacks: "default"`) on thake.
 ~/.local/lib/bangla-ai-ime/venv/bin/python -m unittest discover -s tests -t .
 # install charai: Claude test gulo skip hobe
 python3 -m unittest discover -s tests -t .
+```
+
+Windows e:
+
+```powershell
+.venv\Scripts\python -m unittest discover -s tests -t .
+# Asol key chepe asol window te type kore dekhe (prai 20 second, tokhon nije type korben na):
+.venv\Scripts\python tests\e2e_windows.py            # --edge ba --vscode dileo hoy
+# Claude koto druto uttor dey, ar prothom word koto bar thik (61 ta asol request, koyek cent):
+.venv\Scripts\python tools\claude_speed_test.py
 ```
 
 **Status (2026-11-19, Ubuntu 26.04 GNOME Wayland, IBus 1.5.34):**
