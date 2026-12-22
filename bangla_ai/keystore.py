@@ -1,21 +1,33 @@
-"""Anthropic API key storage: GNOME Keyring first, a private file as fallback."""
+"""Anthropic API key storage.
+
+Linux: GNOME Keyring first, a private file as fallback. Windows: the Credential Manager.
+"""
 
 import logging
 import os
-
-import gi
+import sys
 
 from .config import CONFIG_DIR
 
-try:
-    gi.require_version("Secret", "1")
-    from gi.repository import Secret
-except (ValueError, ImportError):
-    Secret = None
+if sys.platform == "win32":
+    from .windows import credentials
 
-from gi.repository import GLib
+    Secret = None
+else:
+    import gi
+
+    credentials = None
+    try:
+        gi.require_version("Secret", "1")
+        from gi.repository import Secret
+    except (ValueError, ImportError):
+        Secret = None
+
+    from gi.repository import GLib
 
 log = logging.getLogger(__name__)
+
+WINDOWS_TARGET = "BanglaAI/anthropic-api-key"
 
 KEY_FILE = CONFIG_DIR / "api_key"
 _ATTRIBUTES = {"service": "anthropic-api"}
@@ -31,6 +43,12 @@ _SCHEMA = (
 
 
 def load_api_key():
+    if credentials:
+        try:
+            return (credentials.read(WINDOWS_TARGET) or "").strip() or None
+        except OSError as e:
+            log.warning("Credential Manager lookup failed: %s", e)
+            return None
     if Secret:
         try:
             key = Secret.password_lookup_sync(_SCHEMA, _ATTRIBUTES, None)
@@ -49,6 +67,9 @@ def load_api_key():
 
 def store_api_key(key):
     """Save the key and return a description of where it went."""
+    if credentials:
+        credentials.write(WINDOWS_TARGET, "Bangla AI", key.strip())
+        return "Windows Credential Manager"
     if Secret:
         try:
             stored = Secret.password_store_sync(
@@ -69,6 +90,9 @@ def store_api_key(key):
 
 
 def clear_api_key():
+    if credentials:
+        credentials.delete(WINDOWS_TARGET)
+        return
     if Secret:
         try:
             Secret.password_clear_sync(_SCHEMA, _ATTRIBUTES, None)

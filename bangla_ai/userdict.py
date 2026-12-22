@@ -72,16 +72,27 @@ class UserDict:
         return words
 
     def save(self):
+        text = self.dump()
+        if text is not None:
+            self.write(text)
+
+    def dump(self):
+        """What there is to save, for write(); None if nothing changed. (The Windows app does
+        only this part on the thread that learns words, and the slow part elsewhere.)"""
         if not self._dirty:
-            return
+            return None
+        self._dirty = False
+        return json.dumps(self._data, ensure_ascii=False)
+
+    def write(self, text):
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._path.with_suffix(".tmp")
             # What the user typed is private: keep the file readable only by them.
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(self._data, f, ensure_ascii=False)
+                f.write(text)
             os.replace(tmp, self._path)
-            self._dirty = False
         except OSError as e:
+            self._dirty = True  # so that the next save tries again
             log.warning("Could not save user dictionary %s: %s", self._path, e)

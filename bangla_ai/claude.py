@@ -8,7 +8,11 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 import anthropic
-from gi.repository import GLib
+
+try:
+    from gi.repository import GLib
+except ImportError:  # Windows: WindowsSuggester overrides the one method that needs it
+    GLib = None
 
 from . import keystore
 from .phonetic import has_bangla, normalize
@@ -102,7 +106,7 @@ class Suggester:
         """
         cached = self._cached(cache_key(context, roman))
         if cached is not None:
-            GLib.idle_add(_deliver, callback, cached)
+            self._call_back(callback, cached)
             return True
         if time.monotonic() < self._backoff_until:
             return False
@@ -147,6 +151,10 @@ class Suggester:
                     self._cache[key] = result
                     while len(self._cache) > CACHE_SIZE:
                         self._cache.popitem(last=False)
+        self._call_back(callback, result)
+
+    def _call_back(self, callback, result):
+        """Have callback(result) run on the main loop, never from inside this call."""
         GLib.idle_add(_deliver, callback, result)
 
     def _get_client(self):
@@ -167,16 +175,13 @@ class Suggester:
         self._backoff_until = time.monotonic() + seconds
         self.status = status
 
-    def _fetch(self, context, roman):
-        client = self._get_client()
-        if client is None:
-            # Check again later in case the user sets a key meanwhile.
-            self._back_off(60, "no-key")
-            return None
+    def _error_status(self, error):
+        """How many seconds to pause after an API error, and the status to show meanwhile."""
+        return 10, "error"
 
-        model = self._config["model"]
-        params = {
-            "model": model,
+    def _params(self, context, roman):
+        return {
+            "model": self._config["model"],
             "max_tokens": 2048,
             "system": SYSTEM_PROMPT,
             "messages": [{
@@ -188,9 +193,18 @@ class Suggester:
                 "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
             },
         }
+
+    def _fetch(self, context, roman):
+        client = self._get_client()
+        if client is None:
+            # Check again later in case the user sets a key meanwhile.
+            self._back_off(60, "no-key")
+            return None
+
+        params = self._params(context, roman)
         started = time.monotonic()
         try:
-            if model in FALLBACK_MODELS:
+            if params["model"] in FALLBACK_MODELS:
                 response = client.beta.messages.create(
                     betas=["server-side-fallback-2026-07-01"],
                     fallbacks="default",
@@ -212,7 +226,7 @@ class Suggester:
             return None
         except anthropic.APIStatusError as e:
             log.warning("Claude API error %s (request %s)", e.status_code, e.response.headers.get("request-id"))
-            self._back_off(10, "error")
+            self._back_off(*self._error_status(e))
             return None
         except anthropic.APIConnectionError:
             log.warning("Could not reach the Claude API")

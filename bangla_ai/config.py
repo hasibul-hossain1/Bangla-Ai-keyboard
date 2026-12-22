@@ -1,8 +1,9 @@
-"""Settings and XDG paths."""
+"""Settings, and where they are kept."""
 
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -11,14 +12,18 @@ APP_NAME = "bangla-ai-ime"
 VERSION = "0.1.0"
 
 
-def _xdg_dir(env_var, fallback):
+def _base_dir(env_var, fallback):
     value = os.environ.get(env_var)
     return Path(value) if value else Path.home() / fallback
 
 
-CONFIG_DIR = _xdg_dir("XDG_CONFIG_HOME", ".config") / APP_NAME
-DATA_DIR = _xdg_dir("XDG_DATA_HOME", ".local/share") / APP_NAME
-CACHE_DIR = _xdg_dir("XDG_CACHE_HOME", ".cache") / APP_NAME
+if sys.platform == "win32":
+    CONFIG_DIR = _base_dir("APPDATA", "AppData/Roaming") / APP_NAME
+    DATA_DIR = CACHE_DIR = _base_dir("LOCALAPPDATA", "AppData/Local") / APP_NAME
+else:
+    CONFIG_DIR = _base_dir("XDG_CONFIG_HOME", ".config") / APP_NAME
+    DATA_DIR = _base_dir("XDG_DATA_HOME", ".local/share") / APP_NAME
+    CACHE_DIR = _base_dir("XDG_CACHE_HOME", ".cache") / APP_NAME
 CONFIG_FILE = CONFIG_DIR / "config.json"
 USER_DICT_FILE = DATA_DIR / "user_dict.json"
 LOG_FILE = CACHE_DIR / "engine.log"
@@ -53,6 +58,9 @@ DEFAULTS = {
     # Type "." as "।" (not after a digit).
     "dari_for_period": True,
 }
+if sys.platform == "win32":
+    # Switches Bangla typing on and off. (On Linux the desktop's input source shortcut does.)
+    DEFAULTS["toggle_hotkey"] = "ctrl+alt+b"
 
 
 def _valid(value, default):
@@ -87,6 +95,23 @@ def load_config():
         else:
             log.warning("Ignoring invalid value for %r in %s", key, CONFIG_FILE)
     return config
+
+
+def change_setting(name, value):
+    """Change one setting in the file, and nothing else the user may have written there."""
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            settings = json.load(f)
+        if not isinstance(settings, dict):
+            raise ValueError("not a list of settings")
+    except FileNotFoundError:
+        settings = dict(DEFAULTS)
+    except (OSError, ValueError) as e:
+        # A typing mistake in the file: leave it for the user to mend.
+        log.warning("%s was not saved, because %s cannot be read: %s", name, CONFIG_FILE, e)
+        return
+    settings[name] = value
+    save_config(settings)
 
 
 def save_config(config):

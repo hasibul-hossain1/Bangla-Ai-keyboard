@@ -1,0 +1,5 @@
+# Windows tray app. (Linux uses requirements.txt and gets IBus from apt.)
+anthropic>=1.17,<2
+comtypes>=1.4
+Pillow>=11
+pystray>=0.19.5

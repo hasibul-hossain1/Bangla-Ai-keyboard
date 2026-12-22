@@ -31,7 +31,10 @@ def _set_key():
         return 1
     where = keystore.store_api_key(key)
     print(f"Key save hoyeche: {where}")
-    print("Engine 60 second er moddhe notun key nibe (ba: ibus restart).")
+    if sys.platform == "win32":
+        print("App ta cholte thakle ekbar bondho kore abar chalu korun.")
+    else:
+        print("Engine 60 second er moddhe notun key nibe (ba: ibus restart).")
     return 0
 
 
@@ -52,15 +55,23 @@ def _show(words):
     return 0
 
 
-def main():
-    parser = argparse.ArgumentParser(prog="bangla-ai-ime", description="Bangla AI input method for IBus")
+def _run_tray(ask_for_key):
+    from .windows import app
+
+    return app.run(ask_for_key=ask_for_key)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="bangla-ai-ime", description="Bangla AI input method for IBus and Windows")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--ibus", action="store_true", help="run as the engine (ibus-daemon uses this)")
     group.add_argument("--debug", action="store_true", help="run in the foreground and switch to the engine")
+    group.add_argument("--tray", action="store_true", help="run the Windows tray app")
     group.add_argument("--set-key", action="store_true", help="save the Anthropic API key")
     group.add_argument("--clear-key", action="store_true", help="delete the saved API key")
     group.add_argument("--show", nargs="+", metavar="WORD", help="print local candidates for Banglish words")
-    args = parser.parse_args()
+    parser.add_argument("--startup", action="store_true", help="with --tray: started by Windows, so ask nothing")
+    args = parser.parse_args(argv)
 
     if args.set_key:
         _setup_logging(to_file=False)
@@ -70,6 +81,11 @@ def main():
         return _clear_key()
     if args.show:
         return _show(args.show)
+    if args.tray:
+        if sys.platform != "win32":
+            parser.error("--tray is for Windows")
+        _setup_logging(to_file=True)
+        return _run_tray(ask_for_key=not args.startup)
     if args.ibus or args.debug:
         _setup_logging(to_file=args.ibus)
         from . import app
